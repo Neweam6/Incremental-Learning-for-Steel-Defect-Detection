@@ -3,26 +3,26 @@
     "source": "MODEL/base_output_group1/checkpoint_phase0.pth",
     "source_sha256": "fa291c78b31700c4f8bf85ef65409fa6bcc0b8c5c645768a03b2b38c9627088d",
     "package": "MODEL/base_output_group1/checkpoint_phase0.pth",
-    "sha256": "eebb47f9c1d63ff36fd9bb740a839e472ae8c813f449dd78fe34427379e99ecd",
-    "bytes": 134215932,
+    "sha256": "71f4868591b201c703866e229f9f5fa94d37671e1e8bec35fbf7458bc7f2b28a",
+    "bytes": 134219314,
     "model_tensors_unchanged": 427,
     "omitted": [
       "optimizer",
       "scheduler"
     ],
-    "purpose": "fresh incremental initialization or inference; no optimizer continuation"
+    "purpose": "Phase-0 incremental initialization or inference; deployment metadata only"
   },
   {
-    "source": "incremental_output_100_dual_20261027_122539_681/best_overall_phase1.pth",
-    "source_sha256": "88b66d58abf8c67d8acfa36ce8812fa356a9596c8ed16a6b73d9c75644257078",
+    "source": "incremental_output_100_dual_v2.2_20261220_155608_085/best_overall_phase1.pth",
+    "source_sha256": "0de8a38b4e36a46f2b0b0d7d6b83e86e530a810cd17650ecea9545036705b0d8",
     "package": "MODEL/daily_dual/best_overall_phase1.pth",
-    "sha256": "573d3afa3e2c4515532525280801f7aef608c89aa2e87d302ea77438f6939947",
-    "bytes": 146943326,
-    "model_tensors_unchanged": 538,
+    "sha256": "176f68abdbbf7c57950998c5cc28471296af2828a7445ada0317d01d74c5809a",
+    "bytes": 147767144,
+    "model_tensors_unchanged": 567,
     "omitted": [
       "optimizer",
       "scheduler"
     ],
-    "purpose": "fresh incremental initialization or inference; no optimizer continuation"
+    "purpose": "Dual V2.2 epoch 43; six-class inference only"
   }
 ]

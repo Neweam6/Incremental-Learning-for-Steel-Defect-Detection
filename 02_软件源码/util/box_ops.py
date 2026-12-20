@@ -54,6 +54,11 @@ def generalized_box_iou(boxes1, boxes2):
     Returns a [N, M] pairwise matrix, where N = len(boxes1)
     and M = len(boxes2)
     """
+    return generalized_box_iou_with_iou(boxes1, boxes2)[0]
+
+
+def generalized_box_iou_with_iou(boxes1, boxes2):
+    """Return pairwise GIoU and IoU sharing the same intersections and unions."""
     # degenerate boxes gives inf / nan results
     # so do an early check
     assert (boxes1[:, 2:] >= boxes1[:, :2]).all()
@@ -66,7 +71,7 @@ def generalized_box_iou(boxes1, boxes2):
     wh = (rb - lt).clamp(min=0)  # [N,M,2]
     area = wh[:, :, 0] * wh[:, :, 1]
 
-    return iou - (area - union) / area
+    return iou - (area - union) / area, iou
 
 
 def box_ciou(boxes1, boxes2):

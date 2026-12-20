@@ -250,7 +250,7 @@ def build_workflow_ui(app):
                 with gr.Row():
                     check_parent = gr.Button("检查并接入父模型")
                     refresh_bases = gr.Button("刷新基座列表", size="sm")
-                task_name = gr.Textbox(value="新三类增量训练", label="任务名称")
+                task_name = gr.Textbox(value="Dual V2.2 新三类增量训练", label="任务名称")
                 source_mode = gr.Radio(["本地文件夹", "上传 ZIP"], value="本地文件夹", label="新类数据来源")
                 new_folder = gr.Textbox(value=str(app.NEU_DET / "train"), label="新类候选数据目录（images/ + labels/）")
                 new_zip = gr.File(type="filepath", file_types=[".zip"], visible=False, label="新类数据 ZIP", elem_id="new-data-zip")
@@ -304,8 +304,8 @@ def build_workflow_ui(app):
                     compare_threshold = gr.Slider(.01, .95, value=.2, step=.01, label="两侧统一置信度阈值")
                     compare_button = gr.Button("比较 V0 / V1")
                     with gr.Row():
-                        before_image = gr.Image(label="父版本 V0", interactive=False, elem_id="comparison-before")
-                        after_image = gr.Image(label="当前版本 V1", interactive=False, elem_id="comparison-after")
+                        before_image = gr.Image(label="父版本 · 旧三类", interactive=False, elem_id="comparison-before")
+                        after_image = gr.Image(label="增量版本 · 全六类", interactive=False, elem_id="comparison-after")
                     compare_table = gr.Dataframe(headers=["版本", "类别", "置信度", "x1", "y1", "x2", "y2"], interactive=False)
             with gr.Tab("缺陷检测", id="detect"):
                 gr.Markdown("### 5. 使用模型检测\n\n检测阈值仅影响展示；评估与版本中的 AP50 使用固定协议。")

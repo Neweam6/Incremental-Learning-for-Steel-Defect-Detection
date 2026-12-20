@@ -133,6 +133,10 @@ def ap_from_preds(per_img_preds, per_img_gts, cls, oracle=False, iou_th=IOU_TH):
 
 
 def coco_ap50(predictions, targets, class_names):
+    return coco_box_metrics(predictions, targets, class_names, ap50_only=True)['ap50']
+
+
+def coco_box_metrics(predictions, targets, class_names, ap50_only=False):
     from pycocotools.coco import COCO
     from pycocotools.cocoeval import COCOeval
     from util.box_ops import box_cxcywh_to_xyxy
@@ -164,12 +168,48 @@ def coco_ap50(predictions, targets, class_names):
             dt.dataset = {**gt.dataset, "annotations": []}
             dt.createIndex()
         evaluator = COCOeval(gt, dt, "bbox")
-        evaluator.params.iouThrs = np.array([.5])
+        if ap50_only:
+            evaluator.params.iouThrs = np.array([.5])
         evaluator.evaluate()
         evaluator.accumulate()
-    result = {}
-    for index in range(len(class_names)):
-        precision = evaluator.eval["precision"][0, :, index, 0, -1]
-        valid = precision[precision > -1]
-        result[index] = float(valid.mean()) if len(valid) else None
+    def per_class(threshold):
+        result = {}
+        for index in range(len(class_names)):
+            precision = evaluator.eval['precision'][threshold, :, index, 0, -1]
+            valid = precision[precision > -1]
+            result[index] = float(valid.mean()) if len(valid) else None
+        return result
+
+    result = {'ap50': per_class(0)}
+    if not ap50_only:
+        result.update(ap75=per_class(5), ap5095=per_class(slice(None)))
     return result
+
+
+def detection_counts(predictions, targets, class_ids, threshold=.2):
+    """Score-ordered, one-to-one matches at IoU .5. Duplicates are a subset of FP."""
+    counts = dict(gt=0, tp=0, fp=0, duplicates=0)
+    for (boxes, labels, scores), target in zip(predictions, targets):
+        height, width = target['orig_size'].tolist()
+        truth = box_ops.box_cxcywh_to_xyxy(target['boxes'].cpu()) * torch.tensor([width, height, width, height])
+        labels, scores = torch.as_tensor(labels), torch.as_tensor(scores)
+        for category in class_ids:
+            expected = truth[target['labels'].cpu() == category]
+            counts['gt'] += len(expected)
+            keep = (labels == category) & (scores >= threshold)
+            if not keep.any():
+                continue
+            selected = torch.as_tensor(boxes)[keep][scores[keep].argsort(descending=True)]
+            if not len(expected):
+                counts['fp'] += len(selected)
+                continue
+            used = torch.zeros(len(expected), dtype=torch.bool)
+            for overlap in box_ops.box_iou(selected, expected)[0]:
+                index = overlap.masked_fill(used, -1).argmax()
+                if not used[index] and overlap[index] >= .5:
+                    used[index] = True
+                    counts['tp'] += 1
+                else:
+                    counts['fp'] += 1
+                    counts['duplicates'] += int(overlap.max() >= .5)
+    return counts

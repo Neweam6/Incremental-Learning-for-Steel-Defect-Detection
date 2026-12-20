@@ -86,7 +86,7 @@ class NEUDETDataset(torch.utils.data.Dataset):
     def __len__(self):
         return len(self.img_files)
 
-    def get_global_class_ids(self, idx):
+    def get_global_class_ids(self, idx, *, include_inactive=False):
         """Read class membership without image decoding or random augmentation."""
         label_path = self.label_folder / (self.img_files[idx].stem + '.txt')
         if not label_path.exists():
@@ -96,9 +96,19 @@ class NEUDETDataset(torch.utils.data.Dataset):
             parts = line.split()
             if len(parts) >= 5:
                 class_id = int(parts[0])
-                if class_id in self.global_to_local:
+                if include_inactive or class_id in self.global_to_local:
                     classes.add(class_id)
         return classes
+
+    def retain_pure_replay(self):
+        """Keep old-only images before phase filtering can hide new positives."""
+        eligible = []
+        for index, path in enumerate(self.img_files):
+            labels = self.get_global_class_ids(index, include_inactive=True)
+            if labels and labels.issubset(self.phase_classes):
+                eligible.append(path)
+        print(f"[Replay] Pure old-class candidates: {len(eligible)}/{len(self.img_files)}")
+        self.img_files = eligible
 
     def __getitem__(self, idx):
         img_path = self.img_files[idx]
@@ -341,6 +351,11 @@ def build_neu_det_dataset(image_set, args, phase_classes=None):
         local_rank=get_local_rank(),
         local_size=get_local_size()
     )
+    if image_set == 'val' and getattr(args, 'incremental_arch', None) == 'dual':
+        dataset.img_files = [path for path in dataset.img_files
+                             if not (path.stem.lower().endswith(('_detect', '_detections'))
+                                     and not (dataset.label_folder / (path.stem + '.txt')).is_file())]
+        print(f"[Validation] {len(dataset)} images after excluding generated previews")
     return dataset
 
 

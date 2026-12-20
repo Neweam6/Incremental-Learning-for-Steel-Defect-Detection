@@ -112,6 +112,8 @@ def get_model(ckpt_path):
     from adapters.deformable_detr import load_model
     path = checkpoint_path(ckpt_path).resolve()
     stat = path.stat()
+    if stat.st_size < 1024 and path.read_bytes().startswith(b'version https://git-lfs.github.com/spec/'):
+        raise gr.Error('当前文件是 Git LFS 指针，请在仓库根目录运行 git lfs pull 后重试。')
     key, signature = str(path), (stat.st_mtime_ns, stat.st_size)
     if key in _model_cache and _model_cache_versions.get(key) == signature:
         return _model_cache[key]
@@ -209,6 +211,7 @@ def build_command(ds_root, run_dir, split_group, epochs, samples_cap, adv):
                  "feat_distill_weight": ".3", "giou_loss_coef": "4", "sharpen_loss_coef": "3",
                  "shape_lr_scale": "20", "shape_loss_coef": "2", "aspect_loss_coef": "4", **adv}
     if effective.get("incremental_arch") == "dual":
+        effective.setdefault('dual_variant', 'v2.2')
         effective.update(dual_lr="1e-4", dual_head_lr="5e-4", warmstart_epochs="0", cls_loss_coef="2",
                          bbox_loss_coef="5", giou_loss_coef="2", set_cost_class="2", set_cost_bbox="5", set_cost_giou="2")
     for key, value in effective.items():

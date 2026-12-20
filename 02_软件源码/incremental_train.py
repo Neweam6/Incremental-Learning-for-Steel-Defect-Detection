@@ -390,6 +390,13 @@ def get_args_parser():
     parser.add_argument("--dual_dn_weight", type=float, default=1.)
     parser.add_argument("--dual_quality_loss", action="store_true",
                         help="Use IoU-target quality focal classification in the new branch")
+    parser.add_argument("--dual_geometry", action="store_true",
+                        help="Initialize learnable new-branch references with multiple sizes and orientations")
+    parser.add_argument('--dual_variant', choices=['v0', 'v1', 'v2', 'v2.2'], default='v0',
+                        help='v0: Dual; v1: adapters; v2: quality head; v2.2: add squared-IoU matching and loss')
+    parser.add_argument('--dual_adapter_width', type=int, default=64)
+    parser.add_argument('--dual_quality_beta', type=float, default=.3)
+    parser.add_argument('--dual_quality_weight', type=float, default=1.)
     parser.add_argument("--incremental_arch", choices=["baseline", "adapter", "dual"],
                         default="baseline", help="原结构对照，或解码器残差适配 + 分类/定位解耦")
     parser.add_argument("--adapter_dim", type=int, default=64,
@@ -1547,11 +1554,9 @@ class IncrementalTrainer:
                     "Training stopped because loss is NaN/Inf."
                 )
 
-            losses = (
-                losses
-                /
-                accum_steps
-            )
+            window_start = (batch_idx // accum_steps) * accum_steps
+            window_size = min(accum_steps, len(data_loader) - window_start)
+            losses = losses / window_size
 
             losses.backward()
 
@@ -3944,6 +3949,8 @@ def main(args):
             args,
             phase_classes=prev_classes,
         )
+        if args.incremental_arch == "dual":
+            dataset_replay_old.retain_pure_replay()
         trainer._fill_replay_buffer(
             unwrap_model(model),
             dataset_replay_old,

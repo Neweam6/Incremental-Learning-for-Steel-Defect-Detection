@@ -101,7 +101,7 @@ def create_incremental_task(store, parent_id, name, new_source, class_names, rep
                   "replay_per_class": int(replay_per_class), "manifest_sha256": digest(manifest_path),
                   "metric_protocol": "COCO_AP50_perclassNMS_top100", "checkpoint_selection": "best_overall_ap50",
                   "dual_lr": 1e-4, "dual_head_lr": 5e-4, "accum_steps": 2,
-                  "dual_dn_groups": 0, "dual_quality_loss": False}
+                  "dual_variant": "v2.2", "dual_dn_groups": 0, "dual_quality_loss": False}
         config_path = task_dir / "task_config.json"
         write_json(config_path, config)
         return store.update_task(task["id"], state="ready", stage="待启动", config=config,

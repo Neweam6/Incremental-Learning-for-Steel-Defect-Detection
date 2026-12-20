@@ -38,6 +38,11 @@ def model_config(model, args):
         config.update(dual_old_class_ids=model.old_class_ids,
                       dual_new_class_ids=model.new_class_ids,
                       new_num_queries=model.new_branch.query_embed.num_embeddings,
+                      dual_geometry=model.new_branch.reference_bias is not None,
+                      dual_variant=model.new_branch.variant,
+                      dual_adapter_width=model.new_branch.adapter_width,
+                      dual_quality_beta=model.new_branch.quality_beta,
+                      dual_quality_weight=getattr(args, 'dual_quality_weight', 1.),
                       dual_dn_groups=dn.groups if dn is not None else 0,
                       dual_dn_box_noise=dn.box_noise if dn is not None else .4,
                       dual_dn_label_noise=dn.label_noise if dn is not None else .2,
@@ -66,6 +71,11 @@ def apply_checkpoint_model_args(args, checkpoint, keep_requested_arch=False):
             args.dual_old_class_ids = list(config["dual_old_class_ids"])
             args.dual_new_class_ids = list(config["dual_new_class_ids"])
             args.new_num_queries = dual_query.shape[0]
+            args.dual_geometry = config.get("dual_geometry", "new_branch.reference_bias" in state)
+            args.dual_variant = config.get('dual_variant', 'v0')
+            args.dual_adapter_width = config.get('dual_adapter_width', 64)
+            args.dual_quality_beta = config.get('dual_quality_beta', .3)
+            args.dual_quality_weight = config.get('dual_quality_weight', 1.)
             has_dn = "new_branch.denoising.label_embed.weight" in state
             if has_dn and not config.get("dual_dn_groups", 0):
                 raise RuntimeError("DN checkpoint is missing its denoising configuration")

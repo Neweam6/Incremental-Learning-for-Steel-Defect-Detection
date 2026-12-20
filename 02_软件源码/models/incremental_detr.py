@@ -3321,6 +3321,10 @@ def build_incremental_model(
             model_type = DualBranchDeformableDETR
             dual_kwargs = dict(old_class_ids=old_ids, new_class_ids=new_ids,
                                new_num_queries=getattr(args, "new_num_queries", None),
+                               geometry=getattr(args, "dual_geometry", False),
+                               variant=getattr(args, 'dual_variant', 'v0'),
+                               adapter_width=getattr(args, 'dual_adapter_width', 64),
+                               quality_beta=getattr(args, 'dual_quality_beta', .3),
                                dn_groups=getattr(args, "dual_dn_groups", 0),
                                dn_box_noise=getattr(args, "dual_dn_box_noise", .4),
                                dn_label_noise=getattr(args, "dual_dn_label_noise", .2))
@@ -3342,7 +3346,8 @@ def build_incremental_model(
 
     model.to(device)
 
-    matcher = build_matcher(args)
+    squared_iou = bool(dual_kwargs) and model.new_branch.variant == 'v2.2'
+    matcher = build_matcher(args, squared_iou=squared_iou)
 
     if dual_kwargs:
         from .dual_branch_detr import NewBranchCriterion
@@ -3350,7 +3355,10 @@ def build_incremental_model(
             matcher, dual_kwargs["new_class_ids"], model.class_global_ids,
             args.dec_layers if args.aux_loss else 1, args.focal_alpha,
             args.cls_loss_coef, args.bbox_loss_coef, args.giou_loss_coef,
+            squared_iou=squared_iou,
             quality_loss=getattr(args, "dual_quality_loss", False),
+            quality_head_weight=(getattr(args, 'dual_quality_weight', 1.)
+                                 if model.new_branch.quality_head is not None else None),
             dn_weight=getattr(args, "dual_dn_weight", 1.),
         ).to(device)
         return model, criterion

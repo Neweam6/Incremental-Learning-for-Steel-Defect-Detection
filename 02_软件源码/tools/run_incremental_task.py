@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT))
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ["NEU_VAL_SIZE"] = "224"
+os.environ.setdefault('STEEL_PRETRAINED_BACKBONE', '0')
 
 from services.workflow_store import WorkflowStore, digest, timestamp, write_json
 
@@ -63,6 +64,7 @@ def run(store, task_id):
     model, args, parent_info = load_model(config["parent_checkpoint"], config["device"],
                                          ",".join(config["parent_class_names"]), config["parent_model_config"])
     args.incremental_arch = "dual"
+    args.dual_variant = config.get("dual_variant", "v0")
     args.split_group = config["split_group"]
     args.warmstart_epochs = 0
     args.seed = config["seed"]

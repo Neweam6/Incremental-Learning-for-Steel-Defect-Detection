@@ -14,7 +14,7 @@ import torch
 from scipy.optimize import linear_sum_assignment
 from torch import nn
 
-from util.box_ops import box_cxcywh_to_xyxy, generalized_box_iou
+from util.box_ops import box_cxcywh_to_xyxy, generalized_box_iou_with_iou
 
 
 class HungarianMatcher(nn.Module):
@@ -32,7 +32,7 @@ class HungarianMatcher(nn.Module):
                  cost_bbox: float = 1,
                  cost_giou: float = 1,
                  new_class_cost_discount: float = 1.0,
-                 new_class_ids: list = None):
+                 new_class_ids: list = None, squared_iou: bool = False):
         """Creates the matcher
 
         Params:
@@ -46,6 +46,7 @@ class HungarianMatcher(nn.Module):
         self.cost_class = cost_class
         self.cost_bbox = cost_bbox
         self.cost_giou = cost_giou
+        self.squared_iou = squared_iou
         assert cost_class != 0 or cost_bbox != 0 or cost_giou != 0, "all costs cant be 0"
         self.new_class_cost_discount = new_class_cost_discount
         self.new_class_ids = set(new_class_ids) if new_class_ids else set()
@@ -103,11 +104,14 @@ class HungarianMatcher(nn.Module):
             cost_bbox = torch.cdist(out_bbox, tgt_bbox, p=1)
 
             # Compute the giou cost betwen boxes
-            cost_giou = -generalized_box_iou(box_cxcywh_to_xyxy(out_bbox),
-                                             box_cxcywh_to_xyxy(tgt_bbox))
+            giou, iou = generalized_box_iou_with_iou(box_cxcywh_to_xyxy(out_bbox),
+                                                      box_cxcywh_to_xyxy(tgt_bbox))
+            cost_giou = -giou
 
             # Final cost matrix
             C = self.cost_bbox * cost_bbox + self.cost_class * cost_class + self.cost_giou * cost_giou
+            if self.squared_iou:
+                C = C + (1 - iou.clamp(0, 1).square())
             C = C.view(bs, num_queries, -1).cpu()
 
             sizes = [len(v["boxes"]) for v in targets]
@@ -115,8 +119,9 @@ class HungarianMatcher(nn.Module):
             return [(torch.as_tensor(i, dtype=torch.int64), torch.as_tensor(j, dtype=torch.int64)) for i, j in indices]
 
 
-def build_matcher(args):
+def build_matcher(args, squared_iou=False):
     return HungarianMatcher(cost_class=args.set_cost_class,
+                            squared_iou=squared_iou,
                             cost_bbox=args.set_cost_bbox,
                             cost_giou=args.set_cost_giou,
                             new_class_cost_discount=getattr(args, 'new_class_cost_discount', 1.0))

@@ -1,5 +1,9 @@
-# 模型权重文件（超过 GitHub 100MB 单文件限制，不上传）
+# 仅发布基座和日常模型
 *.pth
+!/02_软件源码/MODEL/base_output_group1/checkpoint_phase0.pth
+!/02_软件源码/MODEL/daily_dual/best_overall_phase1.pth
+/02_软件源码/app_runs/
+/软工/
 *.pt
 *.onnx
 *.ckpt

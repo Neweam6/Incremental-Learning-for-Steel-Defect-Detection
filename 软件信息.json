@@ -1,7 +1,8 @@
 {
   "software_name": "钢材表面缺陷类增量学习系统",
   "version": "V1.0",
-  "package_date": "2026-10-29",
+  "package_date": "2026-12-20",
+  "detector": {"variant": "v2.2", "best_epoch": 43, "training_base": "phase-0"},
   "package_type": "copyright_materials_and_standalone_demo",
   "identity_fields_to_confirm": [
     "申请人及权利人",

@@ -12,7 +12,7 @@ from datasets.neu_det import NEU_DET_CLASSES, build_neu_det_dataset, build_small
 from models.incremental_detr import build_incremental_model
 from util import misc
 from util.box_ops import box_cxcywh_to_xyxy
-from util.detection_metrics import coco_ap50
+from util.detection_metrics import coco_box_metrics, detection_counts
 
 
 @torch.no_grad()
@@ -37,7 +37,8 @@ def evaluate_dual(model, loader, device, old_classes, new_classes):
     model.train(was_training)
     legacy = {c: float(ap_from_preds(predictions, ground_truth, c)[0])
               for c in range(len(NEU_DET_CLASSES))}
-    standard = coco_ap50(predictions, targets, NEU_DET_CLASSES)
+    ap = coco_box_metrics(predictions, targets, NEU_DET_CLASSES)
+    standard = ap['ap50']
 
     def average(scores, ids):
         values = [scores[c] for c in ids if scores[c] is not None]
@@ -45,6 +46,11 @@ def evaluate_dual(model, loader, device, old_classes, new_classes):
 
     old, new = average(standard, old_classes), average(standard, new_classes)
     return {"metric_protocol": "COCO_AP50_perclassNMS_top100",
+            'overall_ap75': average(ap['ap75'], old_classes + new_classes),
+            'overall_ap5095': average(ap['ap5095'], old_classes + new_classes),
+            'new_ap75': average(ap['ap75'], new_classes),
+            'new_ap5095': average(ap['ap5095'], new_classes),
+            'new_counts_at_020': detection_counts(predictions, targets, new_classes),
             "old_ap": old, "new_ap": new, "overall_ap": (old + new) / 2,
             "legacy_old_ap": average(legacy, old_classes),
             "legacy_new_ap": average(legacy, new_classes),
@@ -97,7 +103,7 @@ def train_dual_phase(trainer, previous, old_classes, new_classes, phase_id, samp
     trainer._ema_state = None
     groups = {"decoder": [], "heads": []}
     for name, parameter in model.new_branch.named_parameters():
-        groups["heads" if name.startswith(("class_embed.", "bbox_embed.")) else "decoder"].append(parameter)
+        groups["heads" if name.startswith(("class_embed.", "bbox_embed.", "quality_head.")) else "decoder"].append(parameter)
     optimizer = torch.optim.AdamW([
         {"params": groups["decoder"], "lr": args.dual_lr},
         {"params": groups["heads"], "lr": args.dual_head_lr},
@@ -117,22 +123,38 @@ def train_dual_phase(trainer, previous, old_classes, new_classes, phase_id, samp
         training = ConcatDataset([dataset, replay_dataset]) if len(replay_dataset) else dataset
     else:
         replay = list(trainer.replay_buffer.get_samples(current_global_classes=current_classes))[:len(dataset)]
+        replay.sort(key=lambda sample: int(sample[1]['image_id'].item()))
         training = ConcatDataset([dataset, ReplayDataset(replay)]) if replay else dataset
     loader = DataLoader(training, batch_size=args.batch_size, shuffle=True, drop_last=False,
-                        num_workers=args.num_workers, collate_fn=misc.collate_fn)
+                        generator=torch.Generator().manual_seed(args.seed),
+                        num_workers=args.num_workers, persistent_workers=args.num_workers > 0,
+                        collate_fn=misc.collate_fn)
     validation = getattr(trainer, "workflow_validation_dataset", None)
     if validation is None:
         validation = build_neu_det_dataset("val", args, phase_classes=current_classes)
     val_loader = DataLoader(validation, batch_size=4, shuffle=False, num_workers=0,
                             collate_fn=misc.collate_fn)
+    branch = model.new_branch
+    print(f'[Dual] {branch.variant.upper()}: spatial adapter={branch.adapter is not None}, '
+          f'quality head={branch.quality_head is not None}')
+    if hasattr(dataset, 'selected_indices') and isinstance(replay, list) and hasattr(validation, 'img_files'):
+        manifest = {'seed': args.seed, 'new': [dataset.full_dataset.img_files[index].name
+                                             for index in dataset.selected_indices],
+                    'replay_ids': [int(target['image_id'].item()) for _, target in replay],
+                    'validation': [path.name for path in validation.img_files]}
+        (trainer.output_dir / 'samples.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
     print(f"[Dual] Shared encoder frozen; old decoder frozen; new decoder fully trainable "
           f"({sum(p.numel() for p in model.new_branch.parameters()):,} parameters)")
     print(f"[Dual] Queries old={model.num_queries} new={model.new_branch.query_embed.num_embeddings}; "
           f"4D iterative refinement; decoder LR={args.dual_lr:g}, head LR={args.dual_head_lr:g}")
+    if model.new_branch.reference_bias is not None:
+        print("[Dual] Learnable multi-shape references: horizontal, vertical and compact boxes")
     print(f"[Data] Fixed {len(dataset)} new images ({sample_count}/class), replay={len(replay)}; "
           "fresh augmentation each epoch")
     classification = "quality focal (detached IoU targets)" if criterion.quality_loss else "focal"
     print(f"[Dual] New branch: {classification} + L1 + GIoU and auxiliary layers; old replay supplies negatives.")
+    if branch.variant == 'v2.2':
+        print('[Dual] V2.2: additional 1-IoU^2 in Hungarian matching and box regression (weight 1 each).')
     if model.requires_training_targets:
         print(f"[Dual] Training-only DN groups={model.new_branch.denoising.groups}; "
               "normal queries are masked from DN keys; validation/inference receives images only.")
@@ -144,6 +166,7 @@ def train_dual_phase(trainer, previous, old_classes, new_classes, phase_id, samp
           f"legacy old={baseline['legacy_old_ap']:.4f} new={baseline['legacy_new_ap']:.4f}")
     trainer._append_log({"epoch": -1, "phase": phase_id, **baseline})
     best_new, best_overall, best_legacy = -1., -1., -1.
+    best_epoch, best_metrics = None, None
     old_history = []
     start = time.time()
     for epoch in range(args.epochs_incremental):
@@ -156,6 +179,8 @@ def train_dual_phase(trainer, previous, old_classes, new_classes, phase_id, samp
         old_history.append(metrics["old_ap"])
         print(f"[Eval COCO AP50] old={metrics['old_ap']:.4f} new={metrics['new_ap']:.4f} "
               f"overall={metrics['overall_ap']:.4f}")
+        print(f"[New] AP75={metrics['new_ap75']:.4f} AP50:95={metrics['new_ap5095']:.4f} "
+              f"counts@0.20={metrics['new_counts_at_020']}")
         print(f"[Eval Legacy AP] old={metrics['legacy_old_ap']:.4f} new={metrics['legacy_new_ap']:.4f}")
         print("[PerClass COCO AP50] " + " | ".join(
             f"{NEU_DET_CLASSES[c]}={value:.4f}" if value is not None else f"{NEU_DET_CLASSES[c]}=N/A"
@@ -168,6 +193,7 @@ def train_dual_phase(trainer, previous, old_classes, new_classes, phase_id, samp
             trainer._save_checkpoint(model, optimizer, scheduler, epoch, phase_id, "best_new", metrics)
         if metrics["overall_ap"] > best_overall:
             best_overall = metrics["overall_ap"]
+            best_epoch, best_metrics = epoch + 1, metrics
             trainer._save_checkpoint(model, optimizer, scheduler, epoch, phase_id, "best_overall", metrics)
         legacy_overall = (metrics["legacy_old_ap"] + metrics["legacy_new_ap"]) / 2
         if legacy_overall > best_legacy:
@@ -178,6 +204,7 @@ def train_dual_phase(trainer, previous, old_classes, new_classes, phase_id, samp
              metrics=metrics, frozen_tensors=len(frozen), losses=stats)
     final_path = trainer._save_checkpoint(model, optimizer, scheduler, epoch, phase_id, "model", metrics)
     summary = {"phase": phase_id, "architecture": "dual", "best_new_ap": best_new,
+               'variant': branch.variant, 'best_epoch': best_epoch, 'best_metrics': best_metrics,
                "best_overall_ap": best_overall, "best_legacy_ap": best_legacy,
                "old_class_acc_history": old_history, "metric_protocol": metrics["metric_protocol"]}
     trainer.history["phase_metrics"].append(summary)

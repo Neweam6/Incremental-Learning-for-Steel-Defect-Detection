@@ -1,16 +1,19 @@
 {
   "checkpoint": "MODEL/daily_dual/best_overall_phase1.pth",
-  "name": "双分支 V1 日常最佳",
+  "name": "Dual V2.2 · 六类缺陷检测",
+  "dual_variant": "v2.2",
   "architecture": "dual",
-  "sha256": "573d3afa3e2c4515532525280801f7aef608c89aa2e87d302ea77438f6939947",
-  "epoch": 44,
+  "sha256": "176f68abdbbf7c57950998c5cc28471296af2828a7445ada0317d01d74c5809a",
+  "epoch": 42,
   "training_images_per_new_class": 100,
   "metric_protocol": "COCO_AP50_perclassNMS_top100",
   "validation_metrics": {
-    "old_ap50": 0.7658914872298279,
-    "new_ap50": 0.4743937975918211,
-    "overall_ap50": 0.6201426424108245,
-    "scratches_ap50": 0.26376637663766367
+    "old_ap50": 0.779025908780091,
+    "new_ap50": 0.4926619662917174,
+    "overall_ap50": 0.6358439375359042,
+    "new_ap75": 0.0738107195812749,
+    "new_ap5095": 0.1487592563090868,
+    "scratches_ap50": 0.3291371994342292
   },
   "confidence_threshold": 0.2,
   "display_max_detections": 20
